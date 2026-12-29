@@ -27,7 +27,7 @@ $UtilitiesDir = Join-Path $WorkspaceRoot "utilities"
 
 $ScoopDir = Join-Path $PackagesDir "apps\scoop\current"
 $CodeDir = Join-Path $PackagesDir "apps\vscode\current"
-$BucketDir = Join-Path $PackagesDir "buckets\hashcat\bucket"
+$TexDir = Join-Path $PackagesDir "apps\miktex\current"
 
 $StateFile = Join-Path $ConfigHome "workspace.json"
 $ScoopFile = Join-Path $ScriptsDir "scoop.ps1"
@@ -36,13 +36,9 @@ $LockFile = Join-Path $UtilitiesDir "uv.lock"
 
 $WorkspaceUrl = "https://github.com/hashcat26/workspace.git"
 $BucketUrl = "https://github.com/hashcat26/bucket"
+$MirrorUrl = "https://mirror.freedif.org/CTAN/systems/win32/miktex/tm/packages"
 $BaseUrl = "https://raw.githubusercontent.com/hashcat26"
-$FileUrl = "workspace/master/configs/extensions.lst"
-
-$DepList = "aria2", "7zip", "innounp", "dotnetsdk", "wixtoolset"
-$PkgList = "ipykernel", "gallery-dl", "spotdl", "yt-dlp"
-$ExtList = (Invoke-RestMethod "$BaseUrl/$FileUrl") -Split "\r?\n" | Where-Object {$_}
-
+$FileUrl = "workspace/master/configs/dependency.json"
 
 # ==================================================
 # WORKSPACE SETUP
@@ -63,6 +59,24 @@ Function Set-Directories {
     }
 }
 
+Function Set-Dependencies {
+    $DependencyUrl = "$BaseUrl/$FileUrl"
+    $DependencyFile = Join-Path $ConfigsDir "dependency.json"
+
+    If (-Not (Test-Path -LiteralPath $DependencyFile -PathType "Leaf")) {
+        Invoke-WebRequest $DependencyUrl -OutFile $DependencyFile
+    }
+
+    $DependencyText = Get-Content $DependencyFile -Raw
+    $DependencyData = $DependencyText.Replace("`$BucketUrl", $BucketUrl)
+    $DependencyList = $DependencyData | ConvertFrom-Json
+
+    $Script:BktList = $DependencyList.Buckets
+    $Script:AppList = @($DependencyList.Utilities; $DependencyList.Applications)
+    $Script:PkgList = $DependencyList.Packages
+    $Script:ExtList = $DependencyList.Extensions
+}
+
 Function Set-Environment {
     $Env:WORKSPACE_ROOT = $WorkspaceRoot
     $Env:XDG_CONFIG_HOME = $ConfigHome
@@ -78,7 +92,7 @@ Function Set-Environment {
 # ==================================================
 
 Function Install-Scoop {
-    Invoke-RestMethod "https://get.scoop.sh" -OutFile $ScoopFile
+    Invoke-WebRequest "https://get.scoop.sh" -OutFile $ScoopFile
     & $ScoopFile -ScoopDir $PackagesDir
 
     Invoke-Expression "scoop config use_isolated_path true"
@@ -88,22 +102,16 @@ Function Install-Scoop {
 Function Install-Buckets {
     Write-Host "Adding Scoop buckets..."
 
-    Invoke-Expression "scoop install 7zip git" *> $Null
-    Invoke-Expression "scoop bucket add extras"
-    Invoke-Expression "scoop bucket add nerd-fonts"
-    Invoke-Expression "scoop bucket add java"
-    Invoke-Expression "scoop bucket add hashcat $BucketUrl"
-    Invoke-Expression "scoop uninstall --purge 7zip git" *> $Null
+    $BktList | ForEach-Object -Begin {
+        Invoke-Expression "scoop install 7zip git" *> $Null
+    } -Process {
+        Invoke-Expression "scoop bucket add $_"
+    } -End {
+        Invoke-Expression "scoop uninstall --purge 7zip git" *> $Null
+    }
 }
 
 Function Install-Applications {
-    $BucketFilter = $DepList | ForEach-Object {"$_*"}
-
-    $AppList = @(
-        $DepList
-        (Get-ChildItem $BucketDir -Exclude $BucketFilter).BaseName
-    )
-
     ForEach ($AppName In $AppList) {
         Invoke-Expression "scoop install hashcat/$AppName"
     }
@@ -126,6 +134,12 @@ Function Install-Extensions {
     }
 }
 
+Function Install-Document {
+    Invoke-Expression "mpm --set-repository=$MirrorUrl/"
+    Invoke-Expression "initexmf --set-config-value=[MPM]AutoInstall=yes"
+    Invoke-Expression "initexmf --default-paper-size=letter"
+}
+
 Function Install-Repository {
     Invoke-Expression "git init --initial-branch master"
     Invoke-Expression "git remote add origin $WorkspaceUrl"
@@ -144,24 +158,25 @@ Function Test-Scoop {
 
     [PSCustomObject]@{
         ScoopInstalled = $PrefixDir -Eq $ScoopDir
-        PathIsolated = $ConfigList.'use_isolated_path' -Eq $True
-        WarningDisabled = $ConfigList.'aria2-warning-enabled' -Eq $False
+        PathIsolated = $ConfigList."use_isolated_path" -Eq $True
+        WarningDisabled = $ConfigList."aria2-warning-enabled" -Eq $False
     }
 }
 
 Function Test-Buckets {
-    $BucketList = Invoke-Expression "scoop bucket list"
+    $ActList = Invoke-Expression "scoop bucket list"
 
-    [PSCustomObject]@{
-        ExtrasInstalled = $BucketList.Name -Contains "extras"
-        FontsInstalled = $BucketList.Name -Contains "nerd-fonts"
-        JavaInstalled = $BucketList.Name -Contains "java"
-        HashcatInstalled = $BucketList.Name -Contains "hashcat"
+    ForEach ($BktName In $BktList) {
+        $BktEntry = $ActList | Where-Object {$_.Name -Eq @($BktName)[0]}
+
+        [PSCustomObject]@{
+            BktName = @($BktName)[0]
+            BktInstalled = $Null -Ne $BktEntry
+        }
     }
 }
 
 Function Test-Applications {
-    $AppList = (Get-ChildItem $BucketDir).BaseName
     $ActList = Invoke-Expression "scoop list" 6> $Null
 
     ForEach ($AppName In $AppList) {
@@ -215,6 +230,25 @@ Function Test-Extensions {
     }
 }
 
+Function Test-Document {
+    $CfgFile = Join-Path $TexDir "texmfs\config\pdftex\config\pdftex.cfg"
+    $CfgText = Get-Content $CfgFile -Raw
+
+    $WidthData = [Regex]::Match($CfgText, "(?m)^.*width\s+(\S+)\s+true\s+(\S+)")
+    $HeightData = [Regex]::Match($CfgText, "(?m)^.*height\s+(\S+)\s+true\s+(\S+)")
+
+    $RepoUrl = Invoke-Expression "initexmf --show-config-value=[MPM]RemoteRepository"
+    $AutoState = Invoke-Expression "initexmf --show-config-value=[MPM]AutoInstall"
+    $PaperWidth = "$($WidthData.Groups[1].Value) $($WidthData.Groups[2].Value)"
+    $PaperHeight = "$($HeightData.Groups[1].Value) $($HeightData.Groups[2].Value)"
+
+    [PSCustomObject]@{
+        MirrorSelected = $RepoUrl -Eq "$MirrorUrl/"
+        AutoEnabled = $AutoState -Eq "yes"
+        SizeConfigured = $PaperWidth -Eq "8.5 in" -And $PaperHeight -Eq "11 in"
+    }
+}
+
 Function Test-Repository {
     $RemoteList = Invoke-Expression "git remote"
     $RemoteUrl = Invoke-Expression "git remote get-url origin"
@@ -255,19 +289,12 @@ Function Repair-Scoop {
 }
 
 Function Repair-Buckets {
-    $BucketState = Test-Buckets
+    $BktState = Test-Buckets
+    $BktEntries = $BktState | Where-Object {-Not $_.BktInstalled}
 
-    If (-Not $BucketState.ExtrasInstalled) {
-        Invoke-Expression "scoop bucket add extras"
-    }
-    If (-Not $BucketState.FontsInstalled) {
-        Invoke-Expression "scoop bucket add nerd-fonts"
-    }
-    If (-Not $BucketState.JavaInstalled) {
-        Invoke-Expression "scoop bucket add java"
-    }
-    If (-Not $BucketState.HashcatInstalled) {
-        Invoke-Expression "scoop bucket add hashcat $BucketUrl"
+    ForEach ($BktEntry In $BktEntries) {
+        $BktName = $BktList | Where-Object {@($_)[0] -Eq $BktEntry.BktName}
+        Invoke-Expression "scoop bucket add $BktName"
     }
 }
 
@@ -312,6 +339,20 @@ Function Repair-Extensions {
     }
 }
 
+Function Repair-Document {
+    $DocumentState = Test-Document
+
+    If (-Not $DocumentState.MirrorSelected) {
+        Invoke-Expression "mpm --set-repository=$MirrorUrl/"
+    }
+    If (-Not $DocumentState.AutoEnabled) {
+        Invoke-Expression "initexmf --set-config-value=[MPM]AutoInstall=yes"
+    }
+    If (-Not $DocumentState.SizeConfigured) {
+        Invoke-Expression "initexmf --default-paper-size=letter"
+    }
+}
+
 Function Repair-Repository {
     $RepositoryState = Test-Repository
 
@@ -345,6 +386,10 @@ Function Update-Components {
 
     Invoke-Expression "uv sync --upgrade --directory `"$UtilitiesDir`""
     Invoke-Expression "code --update-extensions"
+
+    Invoke-Expression "miktex packages update-package-database"
+    Invoke-Expression "miktex packages update"
+
     Invoke-Expression "git pull --ff-only"
 }
 
@@ -385,11 +430,12 @@ Function Update-Configurations {
 Function Import-Tests {
     [Ordered]@{
         Scoop = {Test-Scoop}
-        Buckets = {Test-Buckets}
+        Buckets = {@(Test-Buckets)}
         Applications = {@(Test-Applications)}
         Project = {Test-Project}
         Packages = {@(Test-Packages)}
         Extensions = {@(Test-Extensions)}
+        Document = {Test-Document}
         Repository = {Test-Repository}
     }
 }
@@ -485,6 +531,7 @@ Function Search-Processes {
 
 Function Initialize-Workspace {
     Set-Directories
+    Set-Dependencies
     Set-Environment
 
     Install-Scoop
@@ -493,6 +540,7 @@ Function Initialize-Workspace {
     Install-Project
     Install-Packages
     Install-Extensions
+    Install-Document
     Install-Repository
 
     Update-Configurations
@@ -506,6 +554,7 @@ Function Update-Workspace {
     }
 
     Set-Directories
+    Set-Dependencies
     Set-Environment
 
     Repair-Scoop
@@ -514,6 +563,7 @@ Function Update-Workspace {
     Repair-Project
     Repair-Packages
     Repair-Extensions
+    Repair-Document
     Repair-Repository
 
     Update-Components
@@ -523,6 +573,10 @@ Function Update-Workspace {
 
 Function Debug-Workspace {
     Write-Host "Testing workspace components..." -ForegroundColor "Red"
+
+    Set-Directories
+    Set-Dependencies
+    Set-Environment
 
     ForEach ($TestSection In (Import-Tests).GetEnumerator()) {
         $TestResult = & $TestSection.Value

@@ -1,0 +1,57 @@
+{
+    "Buckets": [
+        "extras",
+        "nerd-fonts",
+        "java",
+        ["hashcat", "$BucketUrl"]
+    ],
+
+    "Utilities": [
+        "aria2",
+        "7zip",
+        "innounp",
+        "dotnetsdk",
+        "wixtoolset"
+    ],
+
+    "Applications": [
+        "carapace",
+        "deno",
+        "drawio",
+        "ffmpeg",
+        "firacode",
+        "ghostscript",
+        "git",
+        "imagemagick",
+        "inkscape",
+        "llvm",
+        "miktex",
+        "mpv",
+        "nu",
+        "perl",
+        "python",
+        "temurin",
+        "uv",
+        "vscode",
+        "wezterm"
+    ],
+
+    "Packages": [
+        "ipykernel",
+        "gallery-dl",
+        "spotdl",
+        "yt-dlp"
+    ],
+
+    "Extensions": [
+        "charliermarsh.ruff",
+        "formulahendry.code-runner",
+        "icrawl.discord-vscode",
+        "james-yu.latex-workshop",
+        "ms-python.python",
+        "ms-toolsai.jupyter",
+        "ms-vscode.powershell",
+        "ms-vsliveshare.vsliveshare",
+        "thenuprojectcontributors.vscode-nushell-lang"
+    ]
+}
