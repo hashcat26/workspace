@@ -45,6 +45,17 @@
             "icon": {"id": "run"},
             "presentation": {"focus": true, "clear": true},
             "options": {"cwd": "${fileWorkspaceFolder}", "shell": {"executable": "powershell"}}
+        },
+        {
+            "label": "nush: run",
+            "detail": "runs the active nu script in the editor",
+            "type": "shell",
+            "command": "nu",
+            "args": ["${file}"],
+            "group": "test",
+            "icon": {"id": "run"},
+            "presentation": {"focus": true, "clear": true},
+            "options": {"cwd": "${fileWorkspaceFolder}", "shell": {"executable": "powershell"}}
         }
     ]
 }

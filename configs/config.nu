@@ -50,7 +50,7 @@ alias list = scoop list
 def clean [] {scoop cache rm --all; scoop cleanup --all}
 def install [...apps] {for $app in $apps {scoop install $app}}
 def remove [...apps] {for $app in $apps {scoop uninstall --purge $app}}
-def refresh [...apps] {for $app in $apps {scoop uninstall --purge $app; scoop install $app}}
+def refresh [...apps] {for $app in $apps {scoop uninstall $app; scoop install $app}}
 def fetch [...files] {for $file in $files {aria2c --conf-path configs/aria2.conf $file}}
 
 let command = "cd utilities; uv run yt-dlp --merge-output-format mp4 --paths ../downloads/videos"
